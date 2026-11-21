@@ -8,8 +8,8 @@ const capacity = z.number().int().min(1).max(1000);
 const pointSchema = z.object({ location }).strict();
 const slotSchema = z
   .object({
-    startsAt: z.iso.datetime(),
-    endsAt: z.iso.datetime(),
+    startsAt: z.iso.datetime({ offset: true }),
+    endsAt: z.iso.datetime({ offset: true }),
     location: location.optional(),
     pickupPointId: id.optional(),
     capacity,

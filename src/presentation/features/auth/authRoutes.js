@@ -25,12 +25,23 @@ const save = (req) =>
     req.session.save((error) => (error ? reject(error) : resolve())),
   );
 
-export function createAuthRoutes({ auth, authLimiter, cookieOptions }) {
+export function createAuthRoutes({
+  auth,
+  authLimiter,
+  registerLimiter = authLimiter,
+  cookieOptions,
+}) {
   const router = Router();
   router.get('/session', async (req, res) => {
-    const user = req.session.userId
-      ? await auth.getUser(req.session.userId)
-      : null;
+    let user = null;
+    if (req.session.userId) {
+      try {
+        user = await auth.getUser(req.session.userId);
+      } catch (error) {
+        if (error?.code !== 'UNAUTHENTICATED') throw error;
+        delete req.session.userId;
+      }
+    }
     res.json({ user, csrfToken: ensureCsrf(req) });
   });
   router.get('/me', async (req, res) => {
@@ -40,7 +51,7 @@ export function createAuthRoutes({ auth, authLimiter, cookieOptions }) {
   for (const action of ['login', 'register']) {
     router.post(
       `/${action}`,
-      authLimiter,
+      action === 'register' ? registerLimiter : authLimiter,
       validate(action === 'login' ? credentials : registration),
       async (req, res) => {
         const user = await auth[action](req.validated);

@@ -37,6 +37,8 @@ export async function createRuntime(config) {
   try {
     await pool.query('SELECT sid FROM sessions LIMIT 0');
     await pool.query('SELECT id FROM users LIMIT 0');
+    await pool.query('SELECT id FROM product_images LIMIT 0');
+    await pool.query('SELECT id FROM pickup_points LIMIT 0');
     const repositories = createPostgresDatabase({ pool });
     const sessionStore = createSessionStore(pool);
     return {

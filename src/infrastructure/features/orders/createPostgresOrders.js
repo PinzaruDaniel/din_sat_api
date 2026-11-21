@@ -2,14 +2,7 @@ import { withTransaction } from '../../persistence/transactions/withTransaction.
 import { productFromRow } from '../catalog/createPostgresCatalog.js';
 import { slotFromRow } from '../pickup/createPostgresPickup.js';
 
-async function orderFromRow(client, row) {
-  if (!row) return undefined;
-  const items = (
-    await client.query(
-      'SELECT * FROM order_items WHERE order_id = $1 ORDER BY position',
-      [row.id],
-    )
-  ).rows;
+function buildOrder(row, items) {
   return {
     id: row.id,
     buyerId: row.buyer_id,
@@ -28,6 +21,17 @@ async function orderFromRow(client, row) {
     status: row.status,
     createdAt: row.created_at.toISOString(),
   };
+}
+
+async function orderFromRow(client, row) {
+  if (!row) return undefined;
+  const items = (
+    await client.query(
+      'SELECT * FROM order_items WHERE order_id = $1 ORDER BY position',
+      [row.id],
+    )
+  ).rows;
+  return buildOrder(row, items);
 }
 
 function createTransaction(client) {
@@ -159,17 +163,31 @@ export function createPostgresOrders(pool) {
     },
     async list(user, { limit = null, offset = 0, pickupSlotId = null } = {}) {
       const column = user.role === 'producer' ? 'producer_id' : 'buyer_id';
-      return withTransaction(pool, async (client) => {
-        const rows = (
-          await client.query(
-            `SELECT * FROM orders
-             WHERE ${column} = $1 AND ($2::text IS NULL OR pickup_slot_id = $2)
-             ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
-            [user.id, pickupSlotId, limit, offset],
-          )
-        ).rows;
-        return Promise.all(rows.map((row) => orderFromRow(client, row)));
-      });
+      const rows = (
+        await pool.query(
+          `SELECT * FROM orders
+           WHERE ${column} = $1 AND ($2::text IS NULL OR pickup_slot_id = $2)
+           ORDER BY created_at DESC, id LIMIT $3 OFFSET $4`,
+          [user.id, pickupSlotId, limit, offset],
+        )
+      ).rows;
+      if (!rows.length) return [];
+      const orderIds = rows.map((row) => row.id);
+      const itemRows = (
+        await pool.query(
+          `SELECT * FROM order_items
+           WHERE order_id = ANY($1::text[])
+           ORDER BY order_id, position`,
+          [orderIds],
+        )
+      ).rows;
+      const itemsByOrder = new Map();
+      for (const item of itemRows) {
+        const list = itemsByOrder.get(item.order_id) ?? [];
+        list.push(item);
+        itemsByOrder.set(item.order_id, list);
+      }
+      return rows.map((row) => buildOrder(row, itemsByOrder.get(row.id) ?? []));
     },
   };
 }

@@ -28,6 +28,8 @@ try {
       'users',
       'producers',
       'products',
+      'product_images',
+      'pickup_points',
       'pickup_slots',
       'orders',
       'order_items',
@@ -49,9 +51,14 @@ try {
     console.info('PostgreSQL connection and application tables are ready.');
   }
 } catch (error) {
+  const detail = String(error.message ?? '').replace(
+    /postgres(?:ql)?:\/\/[^\s'"]+/gi,
+    '[redacted-url]',
+  );
   console.error({
     message: 'Database command failed.',
     code: error.code ?? 'DATABASE_COMMAND_FAILED',
+    ...(detail ? { detail } : {}),
   });
   process.exitCode = 1;
 } finally {

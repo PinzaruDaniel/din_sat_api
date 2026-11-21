@@ -40,7 +40,14 @@ const product = z
     priceAmount: z
       .string()
       .refine(isProductPrice, 'Introdu un preț pozitiv cu două zecimale.'),
-    availableQuantity: z.number().int().min(0).max(maxProductQuantity),
+    availableQuantity: z
+      .number({ error: 'Introdu o cantitate întreagă validă.' })
+      .int('Introdu o cantitate întreagă validă.')
+      .min(0, 'Cantitatea nu poate fi negativă.')
+      .max(
+        maxProductQuantity,
+        `Cantitatea poate fi cel mult ${maxProductQuantity}.`,
+      ),
     imageUrl: z
       .string()
       .max(2048)
@@ -67,6 +74,14 @@ function parseImage(req, res, next) {
           413,
           'IMAGE_TOO_LARGE',
           'Imaginea poate avea cel mult 2 MB.',
+        ),
+      );
+    if (error?.status === 415)
+      return next(
+        new AppError(
+          415,
+          'UNSUPPORTED_MEDIA_TYPE',
+          'Codarea imaginii nu este acceptată.',
         ),
       );
     next(error);

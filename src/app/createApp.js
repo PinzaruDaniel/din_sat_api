@@ -40,6 +40,17 @@ export function createApp({ services, sessionStore, config, checkReadiness }) {
       allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key'],
     }),
   );
+  app.get('/api/v1/health', (_req, res) =>
+    res.json({ status: 'ok', mode: config.demo ? 'demo' : 'connected' }),
+  );
+  app.get('/api/v1/ready', async (_req, res) => {
+    try {
+      if (checkReadiness) await checkReadiness();
+      res.json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.use(
     rateLimit({
       windowMs: 60000,
@@ -71,34 +82,37 @@ export function createApp({ services, sessionStore, config, checkReadiness }) {
       cookie: { ...cookieOptions, maxAge: 8 * 60 * 60 * 1000 },
     }),
   );
-  app.get('/api/v1/health', (_req, res) =>
-    res.json({ status: 'ok', mode: config.demo ? 'demo' : 'connected' }),
-  );
-  app.get('/api/v1/ready', async (_req, res) => {
-    try {
-      if (checkReadiness) await checkReadiness();
-      res.json({ status: 'ready' });
-    } catch {
-      res.status(503).json({ status: 'unavailable' });
-    }
-  });
   app.use('/api/v1', csrfProtection({ allowedOrigin: config.origin }));
+  const authRateHandler = (req, res) =>
+    res.status(429).json({
+      code: 'RATE_LIMITED',
+      message: 'Prea multe încercări. Revino în 15 minute.',
+      requestId: req.requestId,
+    });
   const authLimiter = rateLimit({
     windowMs: 15 * 60000,
     limit: config.authLimit ?? 15,
     skipSuccessfulRequests: true,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    handler: (req, res) =>
-      res.status(429).json({
-        code: 'RATE_LIMITED',
-        message: 'Prea multe încercări. Revino în 15 minute.',
-        requestId: req.requestId,
-      }),
+    handler: authRateHandler,
+  });
+  const registerLimiter = rateLimit({
+    windowMs: 15 * 60000,
+    limit: config.registerLimit ?? config.authLimit ?? 15,
+    skipSuccessfulRequests: false,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: authRateHandler,
   });
   app.use(
     '/api/v1/auth',
-    createAuthRoutes({ auth: services.auth, authLimiter, cookieOptions }),
+    createAuthRoutes({
+      auth: services.auth,
+      authLimiter,
+      registerLimiter,
+      cookieOptions,
+    }),
   );
   const authenticated = requireUser(services.auth);
   app.use(
@@ -136,10 +150,25 @@ export function createApp({ services, sessionStore, config, checkReadiness }) {
     const status = error.status ?? 500;
     if (status >= 500)
       console.error({ requestId: req.requestId, message: error.message });
+    let code = error.code;
+    let message = error.message;
+    if (!code) {
+      if (status === 400) {
+        code = 'INVALID_JSON';
+        message = 'Formatul datelor trimise nu este valid.';
+      } else if (status === 413) {
+        code = 'PAYLOAD_TOO_LARGE';
+        message = 'Datele trimise depășesc limita permisă.';
+      } else if (status === 415) {
+        code = 'UNSUPPORTED_MEDIA_TYPE';
+        message = 'Tipul sau codarea conținutului nu este acceptată.';
+      } else {
+        code = 'INTERNAL_ERROR';
+      }
+    }
     res.status(status).json({
-      code: error.code ?? (status === 400 ? 'INVALID_JSON' : 'INTERNAL_ERROR'),
-      message:
-        status >= 500 ? 'A apărut o eroare. Încearcă din nou.' : error.message,
+      code,
+      message: status >= 500 ? 'A apărut o eroare. Încearcă din nou.' : message,
       fieldErrors: error.fieldErrors,
       requestId: req.requestId,
     });

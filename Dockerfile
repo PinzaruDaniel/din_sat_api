@@ -7,4 +7,4 @@ COPY database ./database
 COPY scripts ./scripts
 ENV NODE_ENV=production DEMO_MODE=false HOST=0.0.0.0
 USER node
-CMD ["npm", "start"]
+CMD ["node", "src/app/server.js"]

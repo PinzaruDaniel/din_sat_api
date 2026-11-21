@@ -439,3 +439,120 @@ test('pickup points and capacity changes are scoped to their producer', async ()
   ).body;
   assert.deepEqual(publicSlots.items, [edited]);
 });
+
+test('health stays up with a session cookie when the session store fails', async () => {
+  const failingStore = Object.assign(
+    new (await import('express-session')).Store(),
+    {
+      get(_sid, cb) {
+        cb(new Error('db unavailable'));
+      },
+      set(_sid, _sess, cb) {
+        cb(new Error('db unavailable'));
+      },
+      destroy(_sid, cb) {
+        cb(new Error('db unavailable'));
+      },
+    },
+  );
+  const unavailable = createApp({
+    services: createServices({ repositories, passwords }),
+    sessionStore: failingStore,
+    config: {
+      sessionSecret: 'test-secret-with-at-least-thirty-two-characters',
+      demo: true,
+      origin,
+    },
+  });
+  await request(unavailable)
+    .get('/api/v1/health')
+    .set('Cookie', 'dinsat.sid=s%3Afake.invalid')
+    .expect(200);
+});
+
+test('stale session userId recovers cleanly on GET /auth/session and registration is rate-limited', async () => {
+  const limitedApp = createApp({
+    services: createServices({
+      repositories: {
+        ...repositories,
+        users: {
+          ...repositories.users,
+          findById: async () => null,
+        },
+      },
+      passwords,
+    }),
+    config: {
+      sessionSecret: 'test-secret-with-at-least-thirty-two-characters',
+      demo: true,
+      origin,
+      registerLimit: 2,
+    },
+  });
+  const agent = request.agent(limitedApp);
+  const firstSession = await agent.get('/api/v1/auth/session').expect(200);
+  await agent
+    .post('/api/v1/auth/register')
+    .set('Origin', origin)
+    .set('X-CSRF-Token', firstSession.body.csrfToken)
+    .send({
+      name: 'First Buyer',
+      email: 'first@example.md',
+      password: 'a-long-test-password',
+      role: 'buyer',
+    })
+    .expect(201);
+  // Session holds userId, but findById returns null (simulating deleted/switched DB user).
+  const recovered = await agent.get('/api/v1/auth/session').expect(200);
+  assert.equal(recovered.body.user, null);
+  assert.ok(recovered.body.csrfToken);
+
+  // Second registration succeeds, third hits registerLimit even though previous ones were 201.
+  const second = await agent
+    .post('/api/v1/auth/register')
+    .set('Origin', origin)
+    .set('X-CSRF-Token', recovered.body.csrfToken)
+    .send({
+      name: 'Second Buyer',
+      email: 'second@example.md',
+      password: 'a-long-test-password',
+      role: 'buyer',
+    })
+    .expect(201);
+  const blocked = await agent
+    .post('/api/v1/auth/register')
+    .set('Origin', origin)
+    .set('X-CSRF-Token', second.body.csrfToken)
+    .send({
+      name: 'Third Buyer',
+      email: 'third@example.md',
+      password: 'a-long-test-password',
+      role: 'buyer',
+    })
+    .expect(429);
+  assert.equal(blocked.body.code, 'RATE_LIMITED');
+});
+
+test('pickup slots accept timezone offsets and oversized JSON returns clean 413 error', async () => {
+  const producer = await register('producer', 'offset-producer@example.md');
+  const futureDate = new Date(Date.now() + 2 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  await mutation(producer, 'post', '/api/v1/pickup-slots')
+    .send({
+      startsAt: `${futureDate}T10:00:00+02:00`,
+      endsAt: `${futureDate}T12:00:00+02:00`,
+      location: 'Piața centrală, Chișinău',
+      capacity: 3,
+    })
+    .expect(201);
+
+  const oversized = await mutation(
+    producer,
+    'post',
+    '/api/v1/producer/products',
+  )
+    .send({ title: 'x'.repeat(25 * 1024) })
+    .expect(413);
+  assert.equal(oversized.body.code, 'PAYLOAD_TOO_LARGE');
+});
