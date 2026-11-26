@@ -11,6 +11,7 @@ import { createProducersRoutes } from '../presentation/features/producers/produc
 import { createOrdersRoutes } from '../presentation/features/orders/ordersRoutes.js';
 import { createAiRoutes } from '../presentation/features/ai/aiRoutes.js';
 import { createDashboardRoutes } from '../presentation/features/dashboard/dashboardRoutes.js';
+import { createDocsRoutes } from '../presentation/http/docsRoutes.js';
 import {
   csrfProtection,
   requireUser,
@@ -82,6 +83,10 @@ export function createApp({ services, sessionStore, config, checkReadiness }) {
       cookie: { ...cookieOptions, maxAge: 8 * 60 * 60 * 1000 },
     }),
   );
+  app.get(['/docs', '/api-docs'], (_req, res) =>
+    res.redirect(302, '/api/v1/docs'),
+  );
+  app.use('/api/v1', createDocsRoutes());
   app.use('/api/v1', csrfProtection({ allowedOrigin: config.origin }));
   const authRateHandler = (req, res) =>
     res.status(429).json({

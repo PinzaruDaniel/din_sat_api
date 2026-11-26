@@ -23,6 +23,7 @@ test('production requires PostgreSQL and a persistent secret, and binds to the p
     /Production/,
   );
   assert.throws(() => loadConfig({ NODE_ENV: 'production' }), /DATABASE_URL/);
+  assert.throws(() => loadConfig({ RENDER: 'true' }), /DATABASE_URL/);
   const config = loadConfig({
     ...connected,
     NODE_ENV: 'production',

@@ -556,3 +556,19 @@ test('pickup slots accept timezone offsets and oversized JSON returns clean 413 
     .expect(413);
   assert.equal(oversized.body.code, 'PAYLOAD_TOO_LARGE');
 });
+
+test('serves Swagger UI and OpenAPI spec and redirects /docs', async () => {
+  await request(app)
+    .get('/docs')
+    .expect(302)
+    .expect('Location', '/api/v1/docs');
+  const html = await request(app).get('/api/v1/docs').expect(200);
+  assert.match(html.headers['content-type'], /text\/html/);
+  assert.match(html.text, /swagger-ui/);
+  const initJs = await request(app)
+    .get('/api/v1/docs/swagger-init.js')
+    .expect(200);
+  assert.match(initJs.text, /SwaggerUIBundle/);
+  const spec = await request(app).get('/api/v1/openapi.yaml').expect(200);
+  assert.match(spec.text, /openapi:\s*'3\.1\.0'/);
+});

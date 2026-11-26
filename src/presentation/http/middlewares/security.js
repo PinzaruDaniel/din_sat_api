@@ -5,7 +5,9 @@ export function csrfProtection({ allowedOrigin }) {
   return (req, _res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     const origin = req.get('origin');
-    if (origin && origin !== allowedOrigin)
+    const host = req.get('host');
+    const selfOrigin = host ? `${req.protocol}://${host}` : null;
+    if (origin && origin !== allowedOrigin && origin !== selfOrigin)
       throw new AppError(
         403,
         'INVALID_ORIGIN',

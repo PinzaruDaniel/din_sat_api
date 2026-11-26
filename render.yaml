@@ -4,9 +4,13 @@ services:
     runtime: docker
     plan: free
     region: frankfurt
-    autoDeployTrigger: 'off'
+    autoDeployTrigger: 'commit'
     healthCheckPath: /api/v1/ready
     envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEMO_MODE
+        value: 'false'
       - key: DATABASE_URL
         sync: false
       - key: APP_ORIGIN

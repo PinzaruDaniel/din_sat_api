@@ -23,7 +23,9 @@ function aiGatewayConfig(env) {
 }
 
 export function loadConfig(env = process.env) {
-  const production = env.NODE_ENV === 'production';
+  const production =
+    env.NODE_ENV === 'production' ||
+    (env.RENDER === 'true' && env.NODE_ENV !== 'test');
   if (env.DEMO_MODE !== undefined && !['true', 'false'].includes(env.DEMO_MODE))
     throw new Error('DEMO_MODE must be true or false.');
   const demo =
