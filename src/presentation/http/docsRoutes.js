@@ -2,14 +2,16 @@ import { readFile } from 'node:fs/promises';
 import { Router } from 'express';
 
 const specUrl = new URL('../../../docs/api/openapi.yaml', import.meta.url);
-const swaggerCdn = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.18.2';
+const jsdelivrBase = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5';
+const unpkgBase = 'https://unpkg.com/swagger-ui-dist@5';
 const docsCsp = [
   "default-src 'self'",
-  `script-src 'self' ${swaggerCdn}`,
-  `style-src 'self' 'unsafe-inline' ${swaggerCdn}`,
+  "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
+  "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com",
   "img-src 'self' data: https:",
-  `font-src 'self' data: ${swaggerCdn}`,
-  "connect-src 'self'",
+  "font-src 'self' data: https://cdn.jsdelivr.net https://unpkg.com",
+  "connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
+  "worker-src 'self' blob:",
 ].join('; ');
 
 const docsHtml = `<!doctype html>
@@ -18,7 +20,7 @@ const docsHtml = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DinSat API — Swagger UI</title>
-    <link rel="stylesheet" href="${swaggerCdn}/swagger-ui.css" />
+    <link rel="stylesheet" href="${jsdelivrBase}/swagger-ui.css" />
     <style>
       body { margin: 0; background: #fcfbf7; }
       .dinsat-docs-bar {
@@ -40,6 +42,11 @@ const docsHtml = `<!doctype html>
         background: rgba(255, 255, 255, 0.14);
         font-size: 12px;
       }
+      .dinsat-docs-fallback {
+        padding: 24px;
+        font-family: system-ui, -apple-system, sans-serif;
+        color: #273b2d;
+      }
     </style>
   </head>
   <body>
@@ -52,7 +59,7 @@ const docsHtml = `<!doctype html>
       </span>
     </div>
     <div id="swagger-ui"></div>
-    <script src="${swaggerCdn}/swagger-ui-bundle.js"></script>
+    <script src="${jsdelivrBase}/swagger-ui-bundle.js"></script>
     <script src="/api/v1/docs/swagger-init.js"></script>
   </body>
 </html>
@@ -90,32 +97,61 @@ const swaggerInitJs = `(() => {
 
   ensureCsrf();
 
-  window.ui = window.SwaggerUIBundle({
-    url: '/api/v1/openapi.yaml',
-    dom_id: '#swagger-ui',
-    deepLinking: true,
-    persistAuthorization: true,
-    requestInterceptor: async (req) => {
-      req.credentials = 'include';
-      const method = (req.method || 'GET').toUpperCase();
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-        req.headers = req.headers || {};
-        if (!req.headers['X-CSRF-Token'] && !req.headers['x-csrf-token']) {
-          const token = await ensureCsrf();
-          if (token) req.headers['X-CSRF-Token'] = token;
+  function mountSwagger() {
+    if (typeof window.SwaggerUIBundle !== 'function') return false;
+    window.ui = window.SwaggerUIBundle({
+      url: '/api/v1/openapi.yaml',
+      dom_id: '#swagger-ui',
+      deepLinking: true,
+      persistAuthorization: true,
+      presets: [window.SwaggerUIBundle.presets.apis],
+      layout: 'BaseLayout',
+      requestInterceptor: async (req) => {
+        req.credentials = 'include';
+        const method = (req.method || 'GET').toUpperCase();
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+          req.headers = req.headers || {};
+          if (!req.headers['X-CSRF-Token'] && !req.headers['x-csrf-token']) {
+            const token = await ensureCsrf();
+            if (token) req.headers['X-CSRF-Token'] = token;
+          }
         }
-      }
-      return req;
-    },
-    responseInterceptor: (res) => {
-      if (res && res.url && res.url.endsWith('/auth/logout') && res.status === 204) {
-        csrfToken = null;
-      } else if (res && res.obj && typeof res.obj.csrfToken === 'string') {
-        csrfToken = res.obj.csrfToken;
-      }
-      return res;
-    },
-  });
+        return req;
+      },
+      responseInterceptor: (res) => {
+        if (res && res.url && res.url.endsWith('/auth/logout') && res.status === 204) {
+          csrfToken = null;
+        } else if (res && res.obj && typeof res.obj.csrfToken === 'string') {
+          csrfToken = res.obj.csrfToken;
+        }
+        return res;
+      },
+    });
+    return true;
+  }
+
+  if (!mountSwagger()) {
+    const fallbackCss = document.createElement('link');
+    fallbackCss.rel = 'stylesheet';
+    fallbackCss.href = '${unpkgBase}/swagger-ui.css';
+    document.head.appendChild(fallbackCss);
+
+    const fallbackScript = document.createElement('script');
+    fallbackScript.src = '${unpkgBase}/swagger-ui-bundle.js';
+    fallbackScript.onload = () => {
+      if (!mountSwagger()) showError();
+    };
+    fallbackScript.onerror = showError;
+    document.body.appendChild(fallbackScript);
+  }
+
+  function showError() {
+    const root = document.getElementById('swagger-ui');
+    if (root) {
+      root.innerHTML =
+        '<p class="dinsat-docs-fallback">Interfața Swagger UI nu a putut fi încărcată de pe CDN. Poți deschide direct specificația <a href="/api/v1/openapi.yaml">openapi.yaml</a>.</p>';
+    }
+  }
 })();
 `;
 

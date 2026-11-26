@@ -564,6 +564,14 @@ test('serves Swagger UI and OpenAPI spec and redirects /docs', async () => {
     .expect('Location', '/api/v1/docs');
   const html = await request(app).get('/api/v1/docs').expect(200);
   assert.match(html.headers['content-type'], /text\/html/);
+  assert.match(
+    html.headers['content-security-policy'],
+    /script-src 'self' https:\/\/cdn\.jsdelivr\.net https:\/\/unpkg\.com/,
+  );
+  assert.match(
+    html.headers['content-security-policy'],
+    /worker-src 'self' blob:/,
+  );
   assert.match(html.text, /swagger-ui/);
   const initJs = await request(app)
     .get('/api/v1/docs/swagger-init.js')
